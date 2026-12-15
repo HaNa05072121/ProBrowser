@@ -1,0 +1,40 @@
+name: Build ProBrowser Ultra IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build App
+        run: |
+          xcodebuild -project ProBrowser.xcodeproj \
+            -scheme ProBrowser \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR=build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/ProBrowser.app Payload/
+          zip -r ProBrowser.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProBrowser-Ultra-IPA
+          path: ProBrowser.ipa
