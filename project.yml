@@ -7,13 +7,17 @@ targets:
     platform: iOS
     deploymentTarget: "16.0"
     sources: [Sources]
+    info:
+      path: Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSFaceIDUsageDescription: "Xác thực FaceID để mở trình duyệt bảo mật"
+        UIBackgroundModes:
+          - audio
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
     settings:
       base:
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Xác thực FaceID để mở trình duyệt bảo mật"
-        INFOPLIST_KEY_UIBackgroundModes: "audio"
-        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: NO
         PRODUCT_BUNDLE_IDENTIFIER: com.pro.browser.ultra
         MARKETING_VERSION: "2.0"
         CURRENT_PROJECT_VERSION: "2"
