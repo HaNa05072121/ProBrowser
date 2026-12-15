@@ -149,13 +149,19 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate {
         }
     }
     
-    // Cảnh báo đỏ khi gặp chứng chỉ SSL giả mạo / kém an toàn
+    // Kiểm tra chứng chỉ SSL chuẩn của Apple: Chỉ chặn nếu chứng chỉ thực sự giả mạo/lỗi
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
-            DispatchQueue.main.async {
-                self.statusMessage = "CẢNH BÁO BẢO MẬT: Chứng chỉ SSL trang này không đáng tin cậy!"
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let serverTrust = challenge.protectionSpace.serverTrust {
+            var error: CFError?
+            if SecTrustEvaluateWithError(serverTrust, &error) {
+                completionHandler(.useCredential, URLCredential(trust: serverTrust))
+            } else {
+                DispatchQueue.main.async {
+                    self.statusMessage = "CẢNH BÁO BẢO MẬT: Chứng chỉ SSL trang này giả mạo hoặc hết hạn!"
+                }
+                completionHandler(.cancelAuthenticationChallenge, nil)
             }
-            completionHandler(.cancelAuthenticationChallenge, nil)
         } else {
             completionHandler(.performDefaultHandling, nil)
         }
