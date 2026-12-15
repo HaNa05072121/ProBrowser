@@ -5,204 +5,100 @@ struct ContentView: View {
     @StateObject private var manager = BrowserManager()
     @State private var showTools = false
     @State private var showTabs = false
+    @State private var showBookmarks = false
+    @State private var showDownloads = false
     
     var body: some View {
-        VStack(spacing: 0) {
-            // Thanh địa chỉ bo tròn hiện đại
-            HStack(spacing: 8) {
-                Image(systemName: "lock.shield.fill")
-                    .foregroundColor(.green)
-                    .font(.caption)
-                
-                TextField("Tìm kiếm hoặc nhập web...", text: $manager.urlString, onCommit: {
-                    manager.load(manager.urlString)
-                })
-                .font(.subheadline)
-                .keyboardType(.URL)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-                
-                if !manager.urlString.isEmpty {
-                    Button(action: { manager.urlString = "" }) {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary).font(.caption)
-                    }
-                }
-                
-                Button(action: { manager.currentWebView.reload() }) {
-                    Image(systemName: manager.isLoading ? "xmark" : "arrow.clockwise")
-                        .font(.subheadline)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(Color(.secondarySystemBackground))
-            .cornerRadius(14)
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
-            
-            // Thanh tiến trình tải trang mỏng mượt
-            if manager.isLoading {
-                ProgressView()
-                    .progressViewStyle(LinearProgressViewStyle(tint: .blue))
-                    .frame(height: 2)
+        ZStack {
+            if manager.isCurrentStartPage {
+                StartPageView(manager: manager).ignoresSafeArea()
+            } else {
+                WebViewContainer(webView: manager.currentWebView)
+                    .id(manager.activeTabIndex)
+                    .ignoresSafeArea()
             }
             
-            // Thông báo trạng thái
-            if !manager.statusMessage.isEmpty {
-                HStack {
-                    Text(manager.statusMessage).font(.caption).bold().foregroundColor(.white)
-                    Spacer()
-                    Button("Đóng") { manager.statusMessage = "" }.font(.caption).foregroundColor(.yellow)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(manager.statusMessage.contains("CẢNH BÁO") ? Color.red : Color.blue)
-            }
-            
-            // Khung hiển thị Web hiện tại
-            WebViewContainer(webView: manager.currentWebView)
-                .id(manager.activeTabIndex)
-            
-            // Thanh công cụ 6 nút chuẩn Safari Pro
-            HStack {
-                Button(action: { manager.currentWebView.goBack() }) {
-                    Image(systemName: "chevron.left").frame(maxWidth: .infinity)
-                }
-                Button(action: { manager.currentWebView.goForward() }) {
-                    Image(systemName: "chevron.right").frame(maxWidth: .infinity)
-                }
-                Button(action: { manager.summarizeWithAI() }) {
-                    Image(systemName: "sparkles")
-                        .foregroundColor(.purple)
-                        .frame(maxWidth: .infinity)
-                }
-                Button(action: { showTools.toggle() }) {
-                    Image(systemName: "slider.horizontal.3")
-                        .foregroundColor(.blue)
-                        .frame(maxWidth: .infinity)
-                }
-                Button(action: { showTabs.toggle() }) {
-                    ZStack {
-                        Image(systemName: "square")
-                        Text("\(manager.tabs.count)").font(.system(size: 10, weight: .bold))
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                Button(action: { manager.burnAllData() }) {
-                    Image(systemName: "flame.fill")
-                        .foregroundColor(.red)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .font(.system(size: 18))
-            .padding(.top, 10)
-            .padding(.bottom, 4)
-        }
-        .background(Color(.systemBackground).ignoresSafeArea())
-        // Bảng quản lý Đa Tab
-        .sheet(isPresented: $showTabs) {
-            NavigationView {
-                List {
-                    ForEach(Array(manager.tabs.enumerated()), id: \.element.id) { index, tab in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(tab.title).font(.headline).lineLimit(1)
-                                Text(tab.urlString).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                            }
-                            Spacer()
-                            if index == manager.activeTabIndex {
-                                Image(systemName: "checkmark.circle.fill").foregroundColor(.blue)
-                            }
+            VStack(spacing: 0) {
+                if !manager.isCompactBar {
+                    HStack(spacing: 8) {
+                        Button(action: { manager.goHome() }) { Image(systemName: "house.fill").foregroundColor(.blue).font(.subheadline) }
+                        Image(systemName: "lock.shield.fill").foregroundColor(.green).font(.caption)
+                        TextField("Tìm kiếm hoặc nhập địa chỉ web...", text: $manager.urlString, onCommit: { manager.load(manager.urlString) })
+                            .font(.subheadline).keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
+                        if !manager.urlString.isEmpty {
+                            Button(action: { manager.urlString = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary).font(.caption) }
                         }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            manager.switchTab(to: index)
-                            showTabs = false
+                        if !manager.isCurrentStartPage {
+                            Button(action: { manager.currentWebView.reload() }) { Image(systemName: manager.isLoading ? "xmark" : "arrow.clockwise").font(.subheadline) }
                         }
                     }
-                    .onDelete { indexSet in
-                        indexSet.forEach { manager.closeTab(at: $0) }
-                    }
-                }
-                .navigationTitle("Các Tab Đang Mở (\(manager.tabs.count))")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Đóng") { showTabs = false }
-                    }
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(action: {
-                            manager.addNewTab()
-                            showTabs = false
-                        }) {
-                            Image(systemName: "plus")
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.35), lineWidth: 0.8))
+                    .cornerRadius(18)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+                    .padding(.horizontal, 12).padding(.top, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                } else {
+                    Button(action: { withAnimation { manager.isCompactBar = false } }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "lock.fill").font(.caption2).foregroundColor(.green)
+                            Text(manager.currentWebView.url?.host ?? "ProBrowser").font(.caption).bold()
                         }
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .background(.ultraThinMaterial)
+                        .overlay(Capsule().stroke(Color.white.opacity(0.3), lineWidth: 0.8))
+                        .clipShape(Capsule())
                     }
-                }
-            }
-        }
-        // Bảng công cụ Pro
-        .sheet(isPresented: $showTools) {
-            VStack(spacing: 16) {
-                Text("ProBrowser Ultra V3.0").font(.headline).padding(.top)
-                
-                Toggle("Giả lập Trình duyệt PC (Windows)", isOn: Binding(
-                    get: { manager.isDesktopMode },
-                    set: { _ in manager.toggleDesktopMode() }
-                ))
-                
-                Toggle("Chế độ Ban Đêm (Force Dark Mode)", isOn: Binding(
-                    get: { manager.isDarkMode },
-                    set: { _ in manager.toggleDarkMode() }
-                ))
-                
-                Divider()
-                
-                HStack(spacing: 12) {
-                    Button(action: { manager.cycleVideoSpeed() }) {
-                        Label("Tốc độ: \(String(format: "%.1f", manager.videoSpeed))x", systemImage: "gauge.with.dots.needle.67percent")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    
-                    Button(action: { manager.skipVideoAds() }) {
-                        Label("Tua QC", systemImage: "forward.end.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
+                    .padding(.top, 4)
                 }
                 
-                HStack(spacing: 12) {
-                    Button(action: {
-                        showTools = false
-                        manager.detectAndDownloadVideo()
-                    }) {
-                        Label("Tải Video", systemImage: "arrow.down.circle.fill")
-                            .frame(maxWidth: .infinity)
+                if manager.isLoading {
+                    ProgressView().progressViewStyle(LinearProgressViewStyle(tint: .blue)).frame(height: 2).padding(.horizontal, 20).padding(.top, 4)
+                }
+                
+                if !manager.statusMessage.isEmpty {
+                    HStack {
+                        Text(manager.statusMessage).font(.caption).bold().foregroundColor(.white)
+                        Spacer()
+                        Button("Đóng") { manager.statusMessage = "" }.font(.caption).foregroundColor(.yellow)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    
-                    Button(action: {
-                        showTools = false
-                        manager.savePageAsPDF()
-                    }) {
-                        Label("Lưu PDF", systemImage: "doc.text.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(manager.statusMessage.contains("CẢNH BÁO") ? Color.red.opacity(0.9) : Color.blue.opacity(0.9))
+                    .cornerRadius(12).padding(.horizontal, 12).padding(.top, 6)
                 }
                 
                 Spacer()
+                
+                if !manager.isCompactBar {
+                    HStack {
+                        Button(action: { manager.currentWebView.goBack() }) { Image(systemName: "chevron.left").frame(maxWidth: .infinity) }
+                        Button(action: { manager.currentWebView.goForward() }) { Image(systemName: "chevron.right").frame(maxWidth: .infinity) }
+                        Button(action: { manager.translateCurrentPageToVietnamese() }) { Image(systemName: "character.book.closed.fill").foregroundColor(.teal).frame(maxWidth: .infinity) }
+                        Button(action: { manager.summarizeWithAI() }) { Image(systemName: "sparkles").foregroundColor(.purple).frame(maxWidth: .infinity) }
+                        Button(action: { showTools.toggle() }) { Image(systemName: "slider.horizontal.3").foregroundColor(.blue).frame(maxWidth: .infinity) }
+                        Button(action: { showTabs.toggle() }) {
+                            ZStack {
+                                Image(systemName: "square")
+                                Text("\(manager.tabs.count)").font(.system(size: 10, weight: .bold))
+                            }.frame(maxWidth: .infinity)
+                        }
+                        Button(action: { manager.burnAllData() }) { Image(systemName: "flame.fill").foregroundColor(.red).frame(maxWidth: .infinity) }
+                    }
+                    .font(.system(size: 18)).padding(.vertical, 12)
+                    .background(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.35), lineWidth: 0.8))
+                    .cornerRadius(24)
+                    .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
+                    .padding(.horizontal, 12).padding(.bottom, 4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
-            .padding()
-            .presentationDetents([.height(320)])
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: manager.isCompactBar)
         }
+        .sheet(isPresented: $showTools) { ToolsSheetView(manager: manager, showTools: $showTools, showBookmarks: $showBookmarks, showDownloads: $showDownloads) }
+        .sheet(isPresented: $showBookmarks) { BookmarksSheetView(manager: manager, showBookmarks: $showBookmarks) }
+        .sheet(isPresented: $showDownloads) { DownloadsSheetView(manager: manager, showDownloads: $showDownloads) }
+        .sheet(isPresented: $showTabs) { TabsSheetView(manager: manager, showTabs: $showTabs) }
     }
-}
-
-struct WebViewContainer: UIViewRepresentable {
-    let webView: WKWebView
-    func makeUIView(context: Context) -> WKWebView { webView }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
