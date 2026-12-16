@@ -3,6 +3,7 @@ import WebKit
 
 struct ContentView: View {
     @StateObject private var manager = BrowserManager()
+    @StateObject private var voice = VoiceSearchManager()
     @State private var showTools = false
     @State private var showTabs = false
     @State private var showBookmarks = false
@@ -23,18 +24,39 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         Button(action: { manager.goHome() }) { Image(systemName: "house.fill").foregroundColor(.blue).font(.subheadline) }
                         Image(systemName: "lock.shield.fill").foregroundColor(.green).font(.caption)
-                        TextField("Tìm kiếm hoặc nhập địa chỉ web...", text: $manager.urlString, onCommit: { manager.load(manager.urlString) })
-                            .font(.subheadline).keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
+                        
+                        TextField(voice.isRecording ? "Đang nghe tiếng Việt..." : "Tìm kiếm hoặc nhập web...", text: $manager.urlString, onCommit: {
+                            voice.stopRecording()
+                            manager.load(manager.urlString)
+                        })
+                        .font(.subheadline)
+                        .keyboardType(.webSearch)
+                        .submitLabel(.go)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        
                         if !manager.urlString.isEmpty {
                             Button(action: { manager.urlString = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary).font(.caption) }
                         }
+                        
+                        Button(action: {
+                            voice.toggleRecording { text, isFinal in
+                                manager.urlString = text
+                                if isFinal { manager.load(text) }
+                            }
+                        }) {
+                            Image(systemName: voice.isRecording ? "waveform.circle.fill" : "mic.fill")
+                                .foregroundColor(voice.isRecording ? .red : .blue)
+                                .font(.subheadline)
+                        }
+                        
                         if !manager.isCurrentStartPage {
                             Button(action: { manager.currentWebView.reload() }) { Image(systemName: manager.isLoading ? "xmark" : "arrow.clockwise").font(.subheadline) }
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.35), lineWidth: 0.8))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(voice.isRecording ? Color.red : Color.white.opacity(0.35), lineWidth: 1))
                     .cornerRadius(18)
                     .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
                     .padding(.horizontal, 12).padding(.top, 4)
@@ -94,7 +116,8 @@ struct ContentView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: manager.isCompactBar)
+            .ignoresSafeArea(.keyboard)
+            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: manager.isCompactBar)
         }
         .sheet(isPresented: $showTools) { ToolsSheetView(manager: manager, showTools: $showTools, showBookmarks: $showBookmarks, showDownloads: $showDownloads) }
         .sheet(isPresented: $showBookmarks) { BookmarksSheetView(manager: manager, showBookmarks: $showBookmarks) }
