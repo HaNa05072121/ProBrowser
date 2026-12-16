@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var showTabs = false
     @State private var showBookmarks = false
     @State private var showDownloads = false
+    @State private var showHistory = false
     
     var body: some View {
         ZStack {
@@ -34,9 +35,12 @@ struct ContentView: View {
                         .submitLabel(.go)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
+                        .onChange(of: manager.urlString) { newVal in
+                            manager.fetchSuggestions(for: newVal)
+                        }
                         
                         if !manager.urlString.isEmpty {
-                            Button(action: { manager.urlString = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary).font(.caption) }
+                            Button(action: { manager.urlString = ""; manager.searchSuggestions = [] }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary).font(.caption) }
                         }
                         
                         Button(action: {
@@ -60,7 +64,26 @@ struct ContentView: View {
                     .cornerRadius(18)
                     .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
                     .padding(.horizontal, 12).padding(.top, 4)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    
+                    // Danh sách Gợi ý tìm kiếm Google xổ xuống ngay khi gõ
+                    if !manager.searchSuggestions.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(manager.searchSuggestions, id: \.self) { sug in
+                                Button(action: { manager.load(sug) }) {
+                                    HStack {
+                                        Image(systemName: "magnifyingglass").font(.caption).foregroundColor(.secondary)
+                                        Text(sug).font(.subheadline).foregroundColor(.primary)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 14).padding(.vertical, 10)
+                                }
+                                Divider()
+                            }
+                        }
+                        .background(.ultraThinMaterial)
+                        .cornerRadius(14)
+                        .padding(.horizontal, 14).padding(.top, 4)
+                    }
                 } else {
                     Button(action: { withAnimation { manager.isCompactBar = false } }) {
                         HStack(spacing: 6) {
@@ -113,15 +136,15 @@ struct ContentView: View {
                     .cornerRadius(24)
                     .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
                     .padding(.horizontal, 12).padding(.bottom, 4)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .ignoresSafeArea(.keyboard)
             .animation(.spring(response: 0.3, dampingFraction: 0.85), value: manager.isCompactBar)
         }
-        .sheet(isPresented: $showTools) { ToolsSheetView(manager: manager, showTools: $showTools, showBookmarks: $showBookmarks, showDownloads: $showDownloads) }
+        .sheet(isPresented: $showTools) { ToolsSheetView(manager: manager, showTools: $showTools, showBookmarks: $showBookmarks, showDownloads: $showDownloads, showHistory: $showHistory) }
         .sheet(isPresented: $showBookmarks) { BookmarksSheetView(manager: manager, showBookmarks: $showBookmarks) }
         .sheet(isPresented: $showDownloads) { DownloadsSheetView(manager: manager, showDownloads: $showDownloads) }
+        .sheet(isPresented: $showHistory) { HistorySheetView(manager: manager, showHistory: $showHistory) }
         .sheet(isPresented: $showTabs) { TabsSheetView(manager: manager, showTabs: $showTabs) }
     }
 }
