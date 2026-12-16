@@ -110,7 +110,7 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestur
                 f = "https://" + f
             } else {
                 let q = f.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                f = "https://google.com"
+                f = "https://google.com/search?q=\(q)"
             }
         }
         if f.hasPrefix("http://") { f = f.replacingOccurrences(of: "http://", with: "https://") }
