@@ -1,36 +1,78 @@
-name: ProBrowser
-options:
-  bundleIdPrefix: com.pro
-targets:
-  ProBrowser:
-    type: application
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources:
-      - Sources
-      - Assets.xcassets
-    info:
-      path: Info.plist
-      properties:
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
-        UILaunchScreen:
-          UIColorName: SystemBackgroundColor
-        UIRequiresFullScreen: false
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        NSFaceIDUsageDescription: "Xác thực FaceID để mở trình duyệt bảo mật"
-        NSMicrophoneUsageDescription: "Sử dụng Micro để tìm kiếm bằng giọng nói"
-        NSSpeechRecognitionUsageDescription: "Nhận diện giọng nói tiếng Việt để tìm kiếm nhanh"
-        UIBackgroundModes:
-          - audio
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: false
-    settings:
-      base:
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        PRODUCT_BUNDLE_IDENTIFIER: com.pro.browser.ultra
-        MARKETING_VERSION: "5.2"
-        CURRENT_PROJECT_VERSION: "7"
+import Foundation
+import Speech
+import AVFoundation
+
+class VoiceSearchManager: ObservableObject {
+    @Published var isRecording = false
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "vi-VN"))
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private let audioEngine = AVAudioEngine()
+    
+    func toggleRecording(onResult: @escaping (String, Bool) -> Void) {
+        if isRecording { stopRecording(); return }
+        AVAudioSession.sharedInstance().requestRecordPermission { micGranted in
+            guard micGranted else { return }
+            SFSpeechRecognizer.requestAuthorization { speechStatus in
+                DispatchQueue.main.async {
+                    guard speechStatus == .authorized else { return }
+                    self.startRecording(onResult: onResult)
+                }
+            }
+        }
+    }
+    
+    private func startRecording(onResult: @escaping (String, Bool) -> Void) {
+        stopRecording()
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch { return }
+        
+        request = SFSpeechAudioBufferRecognitionRequest()
+        guard let request = request else { return }
+        request.shouldReportPartialResults = true
+        
+        let inputNode = audioEngine.inputNode
+        inputNode.removeTap(onBus: 0)
+        let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 else { return }
+        
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+        
+        audioEngine.prepare()
+        do {
+            try audioEngine.start()
+            isRecording = true
+        } catch {
+            stopRecording()
+            return
+        }
+        
+        task = recognizer?.recognitionTask(with: request) { result, error in
+            if let result = result {
+                let text = result.bestTranscription.formattedString
+                DispatchQueue.main.async {
+                    onResult(text, result.isFinal)
+                    if result.isFinal { self.stopRecording() }
+                }
+            } else if error != nil {
+                DispatchQueue.main.async { self.stopRecording() }
+            }
+        }
+    }
+    
+    func stopRecording() {
+        if audioEngine.isRunning { audioEngine.stop() }
+        audioEngine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        task?.cancel()
+        request = nil
+        task = nil
+        isRecording = false
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+    }
+}
