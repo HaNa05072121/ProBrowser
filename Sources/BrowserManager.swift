@@ -14,6 +14,8 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestur
     @Published var isLoading: Bool = false
     @Published var isCompactBar: Bool = false
     @Published var bookmarks: [BookmarkItem] = []
+    @Published var historyItems: [BookmarkItem] = []
+    @Published var searchSuggestions: [String] = []
     @Published var downloadedFiles: [DownloadedFile] = []
     @Published var blockedCount: Int = 142
     
@@ -23,53 +25,42 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestur
     override init() {
         super.init()
         loadBookmarks()
+        loadHistory()
         addNewTab(openStartPage: true)
-        
-        // Lắng nghe sự kiện khóa màn hình / thoát ra ngoài để ép phát tiếp âm thanh
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.forceResumeBackgroundAudio()
         }
     }
     
     func forceResumeBackgroundAudio() {
-        let js = """
-        document.querySelectorAll('video, audio').forEach(m => {
-            if (!m.ended) {
-                m.play().catch(()=>{});
-                setTimeout(() => { m.play().catch(()=>{}); }, 300);
-                setTimeout(() => { m.play().catch(()=>{}); }, 800);
-            }
-        });
-        """
-        currentWebView.evaluateJavaScript(js)
+        currentWebView.evaluateJavaScript("document.querySelectorAll('video, audio').forEach(m => { if (!m.ended) { m.play().catch(()=>{}); } });")
+    }
+    
+    func fetchSuggestions(for query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("http"), !trimmed.contains("."),
+              let enc = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://suggestqueries.google" + ".com/complete/search?client=firefox&hl=vi&q=" + enc) else {
+            DispatchQueue.main.async { self.searchSuggestions = [] }
+            return
+        }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
+                  json.count > 1,
+                  let list = json[1] as? [String] else { return }
+            DispatchQueue.main.async { self.searchSuggestions = Array(list.prefix(5)) }
+        }.resume()
     }
     
     private func createWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        
-        // Kỹ thuật Brave: Giả lập trạng thái luôn hiển thị & ép trả về false khi YouTube kiểm tra màn hình tắt
         let bgScript = WKUserScript(source: """
             Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
             Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
-            Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
-            window.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true);
             document.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true);
-            window.addEventListener('pagehide', e => e.stopImmediatePropagation(), true);
-            window.addEventListener('blur', e => e.stopImmediatePropagation(), true);
-            
-            const origPause = HTMLMediaElement.prototype.pause;
-            HTMLMediaElement.prototype.pause = function() {
-                if (window._userClickedPause) {
-                    window._userClickedPause = false;
-                    return origPause.apply(this, arguments);
-                }
-                if (document.hasFocus()) {
-                    return origPause.apply(this, arguments);
-                }
-            };
-            document.addEventListener('touchstart', () => { window._userClickedPause = true; setTimeout(() => window._userClickedPause = false, 500); }, true);
         """, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         config.userContentController.addUserScript(bgScript)
         
@@ -101,6 +92,7 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestur
         activeTabIndex = tabs.count - 1
         isCompactBar = false
         urlString = url
+        searchSuggestions = []
         if !openStartPage && !url.isEmpty { load(url) }
     }
     
@@ -110,6 +102,7 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestur
         tabs[activeTabIndex].title = "Trang chủ"
         tabs[activeTabIndex].urlString = ""
         urlString = ""
+        searchSuggestions = []
         isCompactBar = false
     }
     
@@ -130,6 +123,7 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestur
     func load(_ input: String) {
         var f = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !f.isEmpty else { return }
+        searchSuggestions = []
         if !f.hasPrefix("http://") && !f.hasPrefix("https://") {
             if f.contains(".") && !f.contains(" ") {
                 f = "https://" + f
@@ -150,14 +144,28 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestur
         }
     }
     
+    func saveHistory(title: String, url: String) {
+        guard !url.isEmpty, url != "about:blank" else { return }
+        historyItems.removeAll(where: { $0.urlString == url })
+        historyItems.insert(BookmarkItem(title: title, urlString: url), at: 0)
+        if historyItems.count > 50 { historyItems.removeLast() }
+        if let d = try? JSONEncoder().encode(historyItems) { UserDefaults.standard.set(d, forKey: "ProBrowserHistory") }
+    }
+    
+    func loadHistory() {
+        if let d = UserDefaults.standard.data(forKey: "ProBrowserHistory"), let dec = try? JSONDecoder().decode([BookmarkItem].self, from: d) { historyItems = dec }
+    }
+    
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { isLoading = true }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoading = false
         if let idx = tabs.firstIndex(where: { $0.webView === webView }) {
-            tabs[idx].title = webView.title?.isEmpty == false ? webView.title! : (webView.url?.host ?? "Trang web")
+            let pageTitle = webView.title?.isEmpty == false ? webView.title! : (webView.url?.host ?? "Trang web")
+            tabs[idx].title = pageTitle
             if let cur = webView.url?.absoluteString {
                 tabs[idx].urlString = cur
                 if idx == activeTabIndex { urlString = cur }
+                saveHistory(title: pageTitle, url: cur)
             }
         }
         webView.evaluateJavaScript("document.body.style.paddingTop='70px';document.body.style.paddingBottom='80px';")
