@@ -22,6 +22,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSFaceIDUsageDescription: "Xác thực FaceID để mở trình duyệt bảo mật"
+        NSMicrophoneUsageDescription: "Sử dụng Micro để tìm kiếm bằng giọng nói"
+        NSSpeechRecognitionUsageDescription: "Nhận diện giọng nói tiếng Việt để tìm kiếm nhanh"
         UIBackgroundModes:
           - audio
         NSAppTransportSecurity:
@@ -30,5 +32,5 @@ targets:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.pro.browser.ultra
-        MARKETING_VERSION: "3.0"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "5.1"
+        CURRENT_PROJECT_VERSION: "6"
