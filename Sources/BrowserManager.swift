@@ -2,7 +2,7 @@ import Foundation
 import WebKit
 import UIKit
 
-class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIScrollViewDelegate {
+class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
     @Published var tabs: [BrowserTab] = []
     @Published var activeTabIndex: Int = 0
     @Published var urlString: String = ""
@@ -16,7 +16,6 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIScroll
     @Published var bookmarks: [BookmarkItem] = []
     @Published var downloadedFiles: [DownloadedFile] = []
     @Published var blockedCount: Int = 142
-    private var lastOffsetY: CGFloat = 0
     
     var isCurrentStartPage: Bool { tabs.indices.contains(activeTabIndex) ? tabs[activeTabIndex].isStartPage : true }
     var currentWebView: WKWebView { tabs.indices.contains(activeTabIndex) ? tabs[activeTabIndex].webView : createWebView() }
@@ -31,7 +30,22 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIScroll
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        let bgScript = WKUserScript(source: "Object.defineProperty(document,'hidden',{get:()=>false});Object.defineProperty(document,'visibilityState',{get:()=>'visible'});document.addEventListener('visibilitychange',e=>e.stopImmediatePropagation(),true);", injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        
+        let bgScript = WKUserScript(source: """
+            Object.defineProperty(document, 'hidden', { get: () => false });
+            Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
+            document.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true);
+            setInterval(() => {
+                document.querySelectorAll('video, audio').forEach(m => {
+                    if (!m.dataset.hooked) {
+                        m.dataset.hooked = '1';
+                        m.addEventListener('pause', () => {
+                            if (document.hidden || !document.hasFocus()) { setTimeout(() => m.play().catch(()=>{}), 150); }
+                        });
+                    }
+                });
+            }, 1000);
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         config.userContentController.addUserScript(bgScript)
         
         let wv = WKWebView(frame: .zero, configuration: config)
@@ -39,18 +53,22 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIScroll
         wv.backgroundColor = .clear
         wv.allowsBackForwardNavigationGestures = true
         wv.navigationDelegate = self
-        wv.scrollView.delegate = self
         wv.scrollView.contentInsetAdjustmentBehavior = .never
+        
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.delegate = self
+        wv.addGestureRecognizer(pan)
         AdBlockEngine.applyRules(to: wv)
         return wv
     }
     
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        let y = scrollView.contentOffset.y
-        if y > 70 && y > lastOffsetY + 15 { isCompactBar = true }
-        else if y < lastOffsetY - 15 || y <= 20 { isCompactBar = false }
-        lastOffsetY = y
+    @objc private func handlePan(_ g: UIPanGestureRecognizer) {
+        let vy = g.velocity(in: g.view).y
+        if vy < -300 && !isCompactBar { DispatchQueue.main.async { self.isCompactBar = true } }
+        else if vy > 300 && isCompactBar { DispatchQueue.main.async { self.isCompactBar = false } }
     }
+    
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     
     func addNewTab(url: String = "", openStartPage: Bool = true) {
         let wv = createWebView()
@@ -88,7 +106,12 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIScroll
         var f = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !f.isEmpty else { return }
         if !f.hasPrefix("http://") && !f.hasPrefix("https://") {
-            f = (f.contains(".") && !f.contains(" ")) ? "https://" + f : "https://google.com\(f.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
+            if f.contains(".") && !f.contains(" ") {
+                f = "https://" + f
+            } else {
+                let q = f.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                f = "https://google.com"
+            }
         }
         if f.hasPrefix("http://") { f = f.replacingOccurrences(of: "http://", with: "https://") }
         if let url = URL(string: f) {
@@ -112,7 +135,7 @@ class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate, UIScroll
                 if idx == activeTabIndex { urlString = cur }
             }
         }
-        webView.evaluateJavaScript("document.body.style.paddingTop='75px';document.body.style.paddingBottom='85px';")
+        webView.evaluateJavaScript("document.body.style.paddingTop='70px';document.body.style.paddingBottom='80px';")
         if isDarkMode { isDarkMode = false; toggleDarkMode() }
     }
     
