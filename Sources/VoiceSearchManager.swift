@@ -10,11 +10,18 @@ class VoiceSearchManager: ObservableObject {
     private let audioEngine = AVAudioEngine()
     
     func toggleRecording(onResult: @escaping (String, Bool) -> Void) {
-        if isRecording { stopRecording(); return }
-        SFSpeechRecognizer.requestAuthorization { status in
-            DispatchQueue.main.async {
-                guard status == .authorized else { return }
-                self.startRecording(onResult: onResult)
+        if isRecording {
+            stopRecording()
+            return
+        }
+        // Xin đồng thời cả 2 quyền: Quyền Micro & Quyền Nhận diện giọng nói
+        AVAudioSession.sharedInstance().requestRecordPermission { micGranted in
+            guard micGranted else { return }
+            SFSpeechRecognizer.requestAuthorization { speechStatus in
+                DispatchQueue.main.async {
+                    guard speechStatus == .authorized else { return }
+                    self.startRecording(onResult: onResult)
+                }
             }
         }
     }
@@ -22,22 +29,32 @@ class VoiceSearchManager: ObservableObject {
     private func startRecording(onResult: @escaping (String, Bool) -> Void) {
         stopRecording()
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
-        try? session.setActive(true, options: .notifyOthersOnDeactivation)
+        do {
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch { return }
         
         request = SFSpeechAudioBufferRecognitionRequest()
         guard let request = request else { return }
         request.shouldReportPartialResults = true
         
         let inputNode = audioEngine.inputNode
+        inputNode.removeTap(onBus: 0)
         let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 else { return }
+        
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
         }
         
         audioEngine.prepare()
-        try? audioEngine.start()
-        isRecording = true
+        do {
+            try audioEngine.start()
+            isRecording = true
+        } catch {
+            stopRecording()
+            return
+        }
         
         task = recognizer?.recognitionTask(with: request) { result, error in
             if let result = result {
@@ -53,7 +70,7 @@ class VoiceSearchManager: ObservableObject {
     }
     
     func stopRecording() {
-        audioEngine.stop()
+        if audioEngine.isRunning { audioEngine.stop() }
         audioEngine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
         task?.cancel()
